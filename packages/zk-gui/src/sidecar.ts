@@ -1,7 +1,15 @@
 import { ClientManager } from "./client-manager.ts";
-import { hasSavedConfig, loadConfig, saveConfig } from "./config-store.ts";
+import { clearSystemLog, getSystemLog, logEvent } from "./system-log.ts";
+import {
+  hasSavedConfig,
+  loadAutoSync,
+  loadConfig,
+  normalizeAutoSync,
+  saveAutoSync,
+  saveConfig,
+} from "./config-store.ts";
 import type { ClientConfig } from "./types.ts";
-import { isValidWebhookUrl, normalizeWebhookUrl } from "./webhook.ts";
+import { isValidWebhookUrl, normalizeWebhookUrl, testWebhook } from "./webhook.ts";
 
 const manager = new ClientManager();
 const hostname = "127.0.0.1";
@@ -33,6 +41,10 @@ async function readConfig(req: Request): Promise<ClientConfig> {
   if (webhookUrl && !isValidWebhookUrl(webhookUrl)) {
     throw new Error("Webhook URL must be a valid http:// or https:// URL");
   }
+  const employeesUrl = normalizeWebhookUrl(body.employeesUrl);
+  if (employeesUrl && !isValidWebhookUrl(employeesUrl)) {
+    throw new Error("Employee list URL must be a valid http:// or https:// URL");
+  }
   return {
     ip: body.ip.trim(),
     port: Number(body.port ?? 4370),
@@ -42,7 +54,32 @@ async function readConfig(req: Request): Promise<ClientConfig> {
     openDoorDelaySec: Number(body.openDoorDelaySec ?? 3),
     webhookUrl,
     webhookSecret: body.webhookSecret?.trim() ?? "",
+    employeesUrl,
   };
+}
+
+/** Plain names for the system log when a request from the app window fails. */
+const ACTION_NAMES: Record<string, string> = {
+  "/api/config": "Saving the configuration",
+  "/api/auto-sync": "Saving the auto sync setting",
+  "/api/connect": "Connecting to the device",
+  "/api/refresh": "Refreshing device info",
+  "/api/device/reset": "Resetting the device",
+  "/api/test": "Testing the connection",
+  "/api/sync-attendance": "Syncing attendance",
+  "/api/users": "Changing a device user",
+  "/api/users/load-from-hms": "Loading employees from HMS",
+  "/api/users/import": "Importing users from CSV",
+  "/api/users/punches": "Reading or deleting a user's punches",
+};
+
+/** Records a failed request once, even if the app retries it in a loop. */
+let lastFailure = { message: "", at: 0 };
+function logFailure(message: string): void {
+  const now = Date.now();
+  if (message === lastFailure.message && now - lastFailure.at < 60_000) return;
+  lastFailure = { message, at: now };
+  logEvent("error", message);
 }
 
 type RouteHandler = (req: Request) => Response | Promise<Response>;
@@ -156,6 +193,40 @@ const routes: Record<string, Partial<Record<string, RouteHandler>>> = {
       }
     },
   },
+  "/api/test-webhook": {
+    POST: async (req) => {
+      try {
+        const body = (await req.json()) as { webhookUrl?: string; webhookSecret?: string };
+        const url = normalizeWebhookUrl(body.webhookUrl);
+        if (!url) throw new Error("Enter a webhook URL first");
+        if (!isValidWebhookUrl(url)) throw new Error("Webhook URL must start with http:// or https://");
+        const result = await testWebhook(url, body.webhookSecret);
+        logEvent(
+          result.ok ? "info" : "error",
+          `Webhook test: ${result.message} (${result.url}${result.status ? `, ${result.durationMs} ms` : ""})`,
+        );
+        return json(result);
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : String(err) }, 400);
+      }
+    },
+  },
+  "/api/auto-sync": {
+    GET: () => json(manager.getAutoSyncStatus()),
+    POST: async (req) => {
+      try {
+        const settings = normalizeAutoSync(await req.json());
+        await saveAutoSync(settings);
+        return json(manager.setAutoSyncSettings(settings, { log: true }));
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : String(err) }, 400);
+      }
+    },
+  },
+  "/api/system-log": {
+    GET: () => json(getSystemLog()),
+    DELETE: () => json(clearSystemLog()),
+  },
   "/api/webhook/clear-log": {
     POST: async () => json(manager.clearWebhookLog()),
   },
@@ -194,6 +265,15 @@ const routes: Record<string, Partial<Record<string, RouteHandler>>> = {
         if (!body.userId?.trim()) throw new Error("User ID is required");
         await manager.deleteUser(body.userId);
         return json({ ok: true });
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : String(err) }, 400);
+      }
+    },
+  },
+  "/api/users/load-from-hms": {
+    POST: async () => {
+      try {
+        return json(await manager.loadUsersFromHms());
       } catch (err) {
         return json({ error: err instanceof Error ? err.message : String(err) }, 400);
       }
@@ -264,23 +344,11 @@ async function autoConnectOnStartup(): Promise<void> {
       console.log("ZK_AUTO_CONNECT_SKIPPED=no-ip");
       return;
     }
-    await manager.connect(config);
+    // retry: if the device is not reachable yet, keep trying in the background.
+    await manager.connect(config, { retry: true });
     console.log(`ZK_AUTO_CONNECTED=${config.ip}`);
 
-    if (manager.getStatus().webhook.enabled) {
-      try {
-        const result = await manager.syncAttendances();
-        console.log(
-          `ZK_AUTO_SYNC_ATTENDANCE=ok total=${result.total} sent=${result.sent} failed=${result.failed}`,
-        );
-      } catch (err) {
-        console.error(
-          `ZK_AUTO_SYNC_ATTENDANCE_FAILED=${err instanceof Error ? err.message : String(err)}`,
-        );
-      }
-    } else {
-      console.log("ZK_AUTO_SYNC_ATTENDANCE_SKIPPED=no-webhook");
-    }
+    // connect() runs one attendance sync by itself when a webhook is set.
   } catch (err) {
     console.error(
       `ZK_AUTO_CONNECT_FAILED=${err instanceof Error ? err.message : String(err)}`,
@@ -288,6 +356,19 @@ async function autoConnectOnStartup(): Promise<void> {
   }
 }
 
+// A stray rejection from a dropped device connection must never take the
+// whole device service down with it.
+process.on("unhandledRejection", (reason) => {
+  console.error(`ZK_UNHANDLED_REJECTION=${reason instanceof Error ? reason.message : String(reason)}`);
+  logEvent("error", `Unexpected error: ${reason instanceof Error ? reason.message : String(reason)}`);
+});
+process.on("uncaughtException", (err) => {
+  console.error(`ZK_UNCAUGHT_EXCEPTION=${err.message}`);
+  logEvent("error", `Unexpected error: ${err.message}`);
+});
+
+logEvent("info", "App started.");
+manager.setAutoSyncSettings(await loadAutoSync());
 void autoConnectOnStartup();
 
 const server = Bun.serve({
@@ -302,7 +383,11 @@ const server = Bun.serve({
 
     const route = routes[pathname];
     if (!route) {
-      return json({ error: "Not found" }, 404);
+      logFailure(`The app asked for "${pathname}", which this background service does not have.`);
+      return json(
+        { error: `The background service has no "${pathname}". Quit the app and open it again.` },
+        404,
+      );
     }
 
     const handler = route[req.method];
@@ -310,7 +395,20 @@ const server = Bun.serve({
       return json({ error: "Method not allowed" }, 405);
     }
 
-    return handler(req);
+    const response = await handler(req);
+    // These three already write their own, more detailed entry.
+    const selfLogged =
+      pathname === "/api/connect" ||
+      pathname === "/api/sync-attendance" ||
+      pathname === "/api/users/load-from-hms";
+    if (response.status >= 400 && !selfLogged) {
+      const body = (await response.clone().json().catch(() => null)) as
+        | { error?: string; errors?: string[] }
+        | null;
+      const reason = body?.error ?? body?.errors?.[0] ?? `status ${response.status}`;
+      logFailure(`${ACTION_NAMES[pathname] ?? pathname} failed: ${reason}`);
+    }
+    return response;
   },
 });
 

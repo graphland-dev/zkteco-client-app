@@ -92,10 +92,14 @@ export class ZKTecoClient {
     const { onError, onClose } = callbacks;
 
     try {
-      await this.tcp.connect(
-        onError,
-        onClose ? () => onClose("tcp") : undefined,
-      );
+      await this.tcp.connect(onError, () => {
+        // A closed socket means the session is gone: report it honestly.
+        if (this.transport === this.tcp) {
+          this.transport = null;
+          this.connectionType = null;
+        }
+        onClose?.("tcp");
+      });
       this.connectionType = "tcp";
       this.transport = this.tcp;
       await this.verifyDevice();
@@ -122,10 +126,13 @@ export class ZKTecoClient {
     }
 
     try {
-      await this.udp.connect(
-        onError,
-        onClose ? () => onClose("udp") : undefined,
-      );
+      await this.udp.connect(onError, () => {
+        if (this.transport === this.udp) {
+          this.transport = null;
+          this.connectionType = null;
+        }
+        onClose?.("udp");
+      });
       this.connectionType = "udp";
       this.transport = this.udp;
       await this.verifyDevice();
@@ -184,9 +191,10 @@ export class ZKTecoClient {
 
   async disconnect(): Promise<void> {
     return this.run("disconnect", async () => {
-      await this.transport!.disconnect();
+      const transport = this.transport!;
       this.transport = null;
       this.connectionType = null;
+      await transport.disconnect();
     });
   }
 
@@ -570,7 +578,7 @@ export class ZKTecoClient {
 
   async getRealTimeLogs(callback: (log: RealTimeLog) => void): Promise<void> {
     return this.run("getRealTimeLogs", async () => {
-      this.transport!.getRealTimeLogs(callback);
+      await this.transport!.getRealTimeLogs(callback);
     });
   }
 

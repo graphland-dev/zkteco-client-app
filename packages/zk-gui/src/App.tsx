@@ -2,8 +2,23 @@ import { AttendanceLogPage } from "@/features/attendance-log";
 import { SettingsPage } from "@/features/settings";
 import { UsersPage } from "@/features/users";
 import { useConfirmation } from "@/hooks/use-confirm";
+import { formatCountdown, useConfigLock } from "@/hooks/use-config-lock";
 import { useAppTab } from "@/hooks/use-url-search-params";
 import { BROWSER_ONLY_MESSAGE, isTauriRuntime } from "@/tauri-runtime";
+import {
+  Loader2,
+  Lock,
+  LockOpen,
+  Plug,
+  PlugZap,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Unplug,
+  UploadCloud,
+  Webhook,
+  type LucideIcon,
+} from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
   connect,
@@ -15,6 +30,7 @@ import {
   saveConfig,
   syncAttendances,
   testConnection,
+  testWebhook,
 } from "./api";
 import "./styles.css";
 import type {
@@ -22,7 +38,42 @@ import type {
   ConnectionStatus,
   SyncAttendanceResult,
   TestConnectionResult,
+  TestWebhookResult,
 } from "./types";
+
+/** What "Load from HMS" will call when the employee list URL is left blank. */
+function employeesUrlHint(webhookUrl: string | undefined): string {
+  try {
+    if (webhookUrl?.trim()) return new URL("attendance-device-users", webhookUrl.trim()).toString();
+  } catch {
+    // fall through to the generic example
+  }
+  return "https://api.example.com/hr/attendance-device-users";
+}
+
+/** Button content: icon + label, swapped for a spinner while the action runs. */
+function ActionLabel({
+  icon: Icon,
+  label,
+  loadingLabel,
+  loading,
+}: {
+  icon: LucideIcon;
+  label: string;
+  loadingLabel: string;
+  loading: boolean;
+}) {
+  return (
+    <span className="btn-content" aria-live="polite">
+      {loading ? (
+        <Loader2 className="btn-icon animate-spin" aria-hidden />
+      ) : (
+        <Icon className="btn-icon" aria-hidden />
+      )}
+      {loading ? loadingLabel : label}
+    </span>
+  );
+}
 
 const EMPTY_CONFIG: ClientConfig = {
   ip: "",
@@ -33,6 +84,7 @@ const EMPTY_CONFIG: ClientConfig = {
   openDoorDelaySec: 3,
   webhookUrl: "",
   webhookSecret: "",
+  employeesUrl: "",
 };
 
 type BusyAction =
@@ -40,6 +92,7 @@ type BusyAction =
   | "connect"
   | "disconnect"
   | "test"
+  | "test-webhook"
   | "refresh"
   | "sync"
   | "reset"
@@ -49,6 +102,7 @@ function statusLabel(status: ConnectionStatus): string {
   if (status.connected) {
     return `Connected via ${status.connectionType?.toUpperCase() ?? "unknown"}`;
   }
+  if (status.reconnecting) return "Reconnecting…";
   if (status.connecting) return "Connecting…";
   if (status.lastError) return "Connection failed";
   return "Disconnected";
@@ -123,6 +177,7 @@ export function App() {
   const [testResult, setTestResult] = useState<TestConnectionResult | null>(
     null,
   );
+  const [webhookTest, setWebhookTest] = useState<TestWebhookResult | null>(null);
   const [syncResult, setSyncResult] = useState<SyncAttendanceResult | null>(
     null,
   );
@@ -132,6 +187,8 @@ export function App() {
   const [ready, setReady] = useState(false);
   const [activeTab, setActiveTab] = useAppTab();
   const { trigger: confirm } = useConfirmation();
+  const configLock = useConfigLock();
+  const configLocked = configLock.locked;
 
   const refreshStatus = useCallback(async () => {
     const next = await getStatus();
@@ -218,8 +275,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!status.connected && !status.sync.inProgress) return;
-
+    // Keep polling while disconnected too, so an automatic reconnect shows up.
     const interval = window.setInterval(
       () => {
         refreshStatus().catch(() => undefined);
@@ -332,6 +388,23 @@ export function App() {
               <p>Settings are saved to your app data folder.</p>
             </div>
 
+            {configLocked ? (
+              <p className="lock-note locked">
+                <Lock className="btn-icon" aria-hidden />
+                <span>
+                  Locked so it can't be changed by accident.{" "}
+                  <button type="button" className="link-button" onClick={() => setActiveTab("settings")}>
+                    Unlock in Settings
+                  </button>
+                </span>
+              </p>
+            ) : (
+              <p className="lock-note unlocked">
+                <LockOpen className="btn-icon" aria-hidden />
+                <span>Unlocked. Locks again in {formatCountdown(configLock.secondsLeft)}.</span>
+              </p>
+            )}
+
             <form
               className="config-form"
               onSubmit={(event) => {
@@ -343,6 +416,7 @@ export function App() {
                 });
               }}
             >
+              <fieldset className="config-fields" disabled={configLocked}>
               <label>
                 <span>Device IP</span>
                 <input
@@ -419,6 +493,21 @@ export function App() {
                 />
               </label>
               <label>
+                <span>Employee list URL (optional)</span>
+                <input
+                  type="url"
+                  value={config.employeesUrl ?? ""}
+                  onChange={(event) =>
+                    updateField("employeesUrl", event.target.value)
+                  }
+                  placeholder={employeesUrlHint(config.webhookUrl)}
+                />
+                <p className="field-hint">
+                  Used by "Load from HMS" on the Users tab. Leave blank to use the address next to
+                  the webhook URL. The webhook secret is sent with it.
+                </p>
+              </label>
+              <label>
                 <span>Webhook secret</span>
                 <input
                   type="password"
@@ -430,14 +519,15 @@ export function App() {
                   autoComplete="off"
                 />
               </label>
+              </fieldset>
 
               <div className="button-row">
                 <button
                   type="submit"
                   className="secondary"
-                  disabled={busy !== null}
+                  disabled={busy !== null || configLocked}
                 >
-                  {busy === "save" ? "Saving…" : "Save configuration"}
+                  <ActionLabel icon={Save} label="Save configuration" loadingLabel="Saving…" loading={busy === "save"} />
                 </button>
                 <button
                   type="button"
@@ -457,7 +547,27 @@ export function App() {
                     })
                   }
                 >
-                  {busy === "test" ? "Testing…" : "Test connection"}
+                  <ActionLabel icon={PlugZap} label="Test connection" loadingLabel="Testing…" loading={busy === "test"} />
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy !== null || !config.webhookUrl?.trim()}
+                  title={
+                    config.webhookUrl?.trim()
+                      ? "Check that HMS is up and accepts the secret"
+                      : "Enter a webhook URL first"
+                  }
+                  onClick={() =>
+                    runAction("test-webhook", async () => {
+                      setWebhookTest(null);
+                      setWebhookTest(
+                        await testWebhook(config.webhookUrl ?? "", config.webhookSecret),
+                      );
+                    })
+                  }
+                >
+                  <ActionLabel icon={Webhook} label="Test webhook" loadingLabel="Testing…" loading={busy === "test-webhook"} />
                 </button>
               </div>
             </form>
@@ -531,6 +641,17 @@ export function App() {
               </div>
             ) : null}
 
+            {webhookTest ? (
+              <div className={`test-result ${webhookTest.ok ? "ok" : "fail"}`} role="status">
+                <strong>{webhookTest.ok ? "Webhook test passed" : "Webhook test failed"}</strong>
+                <span>{webhookTest.message}</span>
+                <span className="test-result-meta">
+                  {webhookTest.url}
+                  {webhookTest.status ? ` · answered in ${webhookTest.durationMs} ms` : ""}
+                </span>
+              </div>
+            ) : null}
+
             {status.sync.inProgress ? (
               <div className="sync-progress">
                 <strong>
@@ -577,12 +698,12 @@ export function App() {
                       })
                     }
                   >
-                    {busy === "refresh" ? "Refreshing…" : "Refresh info"}
+                    <ActionLabel icon={RefreshCw} label="Refresh info" loadingLabel="Refreshing…" loading={busy === "refresh"} />
                   </button>
                   <button
                     type="button"
                     className="secondary"
-                    disabled={busy !== null || !status.webhook.enabled}
+                    disabled={busy !== null || !status.webhook.enabled || status.sync.inProgress}
                     onClick={() =>
                       runAction("sync", async () => {
                         setSyncResult(null);
@@ -602,7 +723,7 @@ export function App() {
                       })
                     }
                   >
-                    {busy === "sync" ? "Syncing…" : "Sync attendance"}
+                    <ActionLabel icon={UploadCloud} label="Sync attendance" loadingLabel="Syncing…" loading={busy === "sync" || status.sync.inProgress} />
                   </button>
                   <button
                     type="button"
@@ -624,7 +745,7 @@ export function App() {
                       })
                     }
                   >
-                    {busy === "reset" ? "Resetting…" : "Reset device"}
+                    <ActionLabel icon={RotateCcw} label="Reset device" loadingLabel="Resetting…" loading={busy === "reset"} />
                   </button>
                   <button
                     type="button"
@@ -638,7 +759,7 @@ export function App() {
                       })
                     }
                   >
-                    {busy === "disconnect" ? "Disconnecting…" : "Disconnect"}
+                    <ActionLabel icon={Unplug} label="Disconnect" loadingLabel="Disconnecting…" loading={busy === "disconnect"} />
                   </button>
                 </>
               ) : (
@@ -662,7 +783,7 @@ export function App() {
                     })
                   }
                 >
-                  {busy === "connect" ? "Connecting…" : "Connect"}
+                  <ActionLabel icon={Plug} label="Connect" loadingLabel="Connecting…" loading={busy === "connect"} />
                 </button>
               )}
             </div>

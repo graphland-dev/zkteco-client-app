@@ -280,6 +280,51 @@ export function decodeRecordRealTimeLog52(recordData: Buffer): RealTimeLog {
   return { userId, attTime, status, punch };
 }
 
+/**
+ * Decodes the body of an EF_ATTLOG real-time event (the bytes after the 8-byte
+ * command header). Record layout differs per firmware, so the size picks the
+ * layout; one event may carry several records back to back.
+ */
+export function decodeRealTimeEvents(body: Buffer): RealTimeLog[] {
+  const logs: RealTimeLog[] = [];
+  let data = body;
+  while (data.length >= 10) {
+    let size: number;
+    let log: RealTimeLog;
+    if (data.length === 10 || data.length === 14) {
+      size = data.length;
+      log = {
+        userId: data.readUInt16LE(0),
+        status: data.readUInt8(2),
+        punch: data.readUInt8(3),
+        attTime: parseHexToTime(data.subarray(4, 10)),
+      };
+    } else if (data.length === 12) {
+      size = 12;
+      log = {
+        userId: data.readUInt32LE(0),
+        status: data.readUInt8(4),
+        punch: data.readUInt8(5),
+        attTime: parseHexToTime(data.subarray(6, 12)),
+      };
+    } else if (data.length >= 32) {
+      size =
+        data.length >= 52 ? 52 : data.length === 36 || data.length === 37 ? data.length : 32;
+      log = {
+        userId: readAsciiField(data, 0, 24),
+        status: data.readUInt8(24),
+        punch: data.readUInt8(25),
+        attTime: parseHexToTime(data.subarray(26, 32)),
+      };
+    } else {
+      break;
+    }
+    logs.push(log);
+    data = data.subarray(size);
+  }
+  return logs;
+}
+
 export function parseUsersFromBuffer(
   data: Buffer,
   packetSize: number,

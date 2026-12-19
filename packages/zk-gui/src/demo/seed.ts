@@ -21,6 +21,8 @@ export type StoredAttendancePass = {
   attTime: string;
   deviceIp: string;
   delivered?: boolean;
+  /** State selected on the device (0 check-in, 1 check-out, …). */
+  punch?: number;
   source: "live" | "sync" | "demo" | "seed";
 };
 

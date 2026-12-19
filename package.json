@@ -10,6 +10,7 @@
     "start": "bun run app.ts",
     "dev": "bun run --filter @graphland/zk-gui dev",
     "gui": "bun run --filter @graphland/zk-gui dev",
+    "sim": "bun run tools/k40-sim/server.ts",
     "build": "bun run scripts/build.mjs",
     "build:fast": "bun run scripts/build.mjs -- --skip-typecheck --skip-tests",
     "gui:build": "bun run --filter @graphland/zk-gui build:app",

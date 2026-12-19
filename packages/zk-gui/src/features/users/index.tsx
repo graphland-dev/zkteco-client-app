@@ -18,7 +18,7 @@ import {
 } from "@/demo/seed";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { RowSelectionState } from "@tanstack/react-table";
-import { Download, Edit, FingerprintPattern, History, IdCardLanyard, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
+import { CloudDownload, Download, Edit, FingerprintPattern, History, IdCardLanyard, Loader2, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { UserFormSheet } from "./~components/user-form-sheet";
 import { UserImportMapperDialog } from "./~components/user-import-mapper-dialog";
@@ -31,6 +31,7 @@ import {
   exportDeviceUsersCsv,
   getMutationErrorMessage,
   importDeviceUsers,
+  loadDeviceUsersFromHms,
   listDeviceUsers,
   paginateDeviceUsers,
   roleLabel,
@@ -196,6 +197,30 @@ export function UsersPage({ connected }: UsersPageProps) {
     },
   });
 
+  const hmsLoadMutation = useMutation({
+    mutationFn: loadDeviceUsersFromHms,
+    onSuccess: (result) => {
+      invalidateUsers();
+      setImportMessage(
+        `Loaded from HMS — ${result.created} added, ${result.updated} renamed, ${result.skipped} already up to date, ${result.failed} failed.` +
+          (result.errors.length ? ` ${result.errors.join("; ")}` : ""),
+      );
+    },
+  });
+
+  const handleLoadFromHms = () => {
+    confirm({
+      title: "Load employees from HMS",
+      description:
+        "This adds employees from HMS that are missing on the device and corrects names that differ. It does not delete anyone from the device, and fingerprints stay as they are.",
+      confirmText: "Load from HMS",
+      onConfirm: () => {
+        setImportMessage(null);
+        hmsLoadMutation.mutate();
+      },
+    });
+  };
+
   const handleDelete = (user: DeviceUser) => {
     confirm({
       title: "Delete user",
@@ -237,12 +262,14 @@ export function UsersPage({ connected }: UsersPageProps) {
     () => [
       {
         accessor: "userId",
+        width: 100,
         title: "User ID",
         sortable: true,
         cell: ({ row }) => <span className="font-medium font-mono">{row.userId}</span>,
       },
       {
         accessor: "name",
+        width: 180,
         title: "Name",
         sortable: true,
         cell: ({ row }) => {
@@ -274,12 +301,14 @@ export function UsersPage({ connected }: UsersPageProps) {
       },
       {
         accessor: "uid",
+        width: 80,
         title: "UID",
         sortable: true,
         cell: ({ row }) => <span className="font-mono">{row.uid}</span>,
       },
       {
         accessor: "role",
+        width: 100,
         title: "Role",
         sortable: true,
         cell: ({ row }) => roleLabel(row.role),
@@ -310,6 +339,7 @@ export function UsersPage({ connected }: UsersPageProps) {
   return (
     <div className="space-y-4 p-4">
       <PageHeader
+        className="flex-wrap"
         title="User management"
         subtitle={
           isDemo
@@ -344,6 +374,20 @@ export function UsersPage({ connected }: UsersPageProps) {
               <Download className="mr-1 h-4 w-4" />
               Export CSV
             </Button>
+            {!isDemo ? (
+              <Button
+                variant="outline"
+                disabled={hmsLoadMutation.isPending}
+                onClick={handleLoadFromHms}
+              >
+                {hmsLoadMutation.isPending ? (
+                  <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+                ) : (
+                  <CloudDownload className="mr-1 h-4 w-4" />
+                )}
+                {hmsLoadMutation.isPending ? "Loading…" : "Load from HMS"}
+              </Button>
+            ) : null}
             {!isDemo ? (
               <Button
                 variant="outline"
@@ -397,8 +441,15 @@ export function UsersPage({ connected }: UsersPageProps) {
 
       {importMessage ? (
         <Alert>
-          <AlertTitle>Import result</AlertTitle>
+          <AlertTitle>Result</AlertTitle>
           <AlertDescription>{importMessage}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {hmsLoadMutation.error ? (
+        <Alert variant="destructive">
+          <AlertTitle>Could not load from HMS</AlertTitle>
+          <AlertDescription>{getMutationErrorMessage(hmsLoadMutation.error)}</AlertDescription>
         </Alert>
       ) : null}
 
@@ -492,7 +543,8 @@ export function UsersPage({ connected }: UsersPageProps) {
           usersQuery.isLoading ||
           deleteMutation.isPending ||
           bulkDeleteMutation.isPending ||
-          importMutation.isPending
+          importMutation.isPending ||
+          hmsLoadMutation.isPending
         }
         toolbar={
           selectedUsers.length > 0 ? (
@@ -519,8 +571,9 @@ export function UsersPage({ connected }: UsersPageProps) {
         searchPlaceholder="Search by user ID, name, or UID..."
         onRefresh={invalidateUsers}
         emptyMessage="No users found. Try adjusting your search."
+        actionsWidth={290}
         actions={(row) => (
-          <div className="flex items-center justify-end gap-2">
+          <div className="flex items-center justify-end gap-2 whitespace-nowrap">
             <Button
               size="sm"
               variant="outline"

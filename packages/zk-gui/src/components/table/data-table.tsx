@@ -81,6 +81,8 @@ export interface DataTableProps<T extends object> {
   onRowClick?: (row: T) => void;
   /** Trailing actions column (Edit/Delete buttons, etc.). */
   actions?: (row: T) => React.ReactNode;
+  /** Width in px reserved for the actions column, so its buttons never overlap other columns. */
+  actionsWidth?: number;
   columnsVisibility?: boolean;
   /** Extra content rendered on the left side of the toolbar. */
   toolbar?: React.ReactNode;
@@ -125,6 +127,7 @@ export function DataTable<T extends object>({
   emptyMessage = "No data available",
   onRowClick,
   actions,
+  actionsWidth = 1,
   columnsVisibility = true,
   toolbar,
   tableLayout,
@@ -180,14 +183,14 @@ export function DataTable<T extends object>({
         id: "actions",
         enableSorting: false,
         enableHiding: false,
-        size: 1,
+        size: actionsWidth,
         meta: { headerClassName: "text-right", cellClassName: "text-right" },
         header: "",
         cell: ({ row }) => actions(row.original),
       });
     }
     return cols;
-  }, [columns, actions, enableRowSelection]);
+  }, [columns, actions, actionsWidth, enableRowSelection]);
 
   const sorting = React.useMemo(() => sortParamToSortingState(sort), [sort]);
   const pagination = React.useMemo<PaginationState>(

@@ -53,7 +53,9 @@ async fn spawn_sidecar(
     app
       .shell()
       .command("bun")
-      .args(["run", sidecar_path.to_string_lossy().as_ref()])
+      // --watch: in development, restart the service when its source changes,
+      // so the window never talks to a stale copy.
+      .args(["--watch", "run", sidecar_path.to_string_lossy().as_ref()])
       .current_dir(gui_root())
       .env("ZK_SIDECAR_PORT", port.to_string())
       .env("ZK_CONFIG_DIR", config_dir)

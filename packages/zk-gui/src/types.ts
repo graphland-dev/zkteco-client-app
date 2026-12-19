@@ -12,6 +12,8 @@ export type ClientConfig = Required<Pick<ZKTecoClientOptions, "ip">> &
   > & {
     webhookUrl?: string;
     webhookSecret?: string;
+    /** Where "Load from HMS" fetches employees. Blank = worked out from the webhook URL. */
+    employeesUrl?: string;
   };
 
 export interface WebhookPassRecord {
@@ -21,6 +23,8 @@ export interface WebhookPassRecord {
   deliveredAt?: string;
   error?: string;
   deviceIp?: string;
+  /** State selected on the device: 0 check-in, 1 check-out, 2 break-out, 3 break-in, 4 OT-in, 5 OT-out. */
+  punch?: number;
 }
 
 export interface WebhookStatus {
@@ -32,11 +36,17 @@ export interface WebhookStatus {
   lastDeliveredAt: string | null;
   lastError: string | null;
   recentPasses: WebhookPassRecord[];
+  /** Live punches not yet delivered to the webhook; retried automatically. */
+  pendingPasses?: number;
 }
 
 export interface ConnectionStatus {
   connected: boolean;
   connecting?: boolean;
+  /** The link dropped (or never came up at startup) and is being restored. */
+  reconnecting?: boolean;
+  reconnectAttempt?: number;
+  lastDisconnectedAt?: string | null;
   connectionType: ConnectionType | null;
   deviceInfo: DeviceInfo | null;
   lastError: string | null;
@@ -50,6 +60,15 @@ export interface TestConnectionResult {
   connectionType?: ConnectionType;
   deviceInfo?: DeviceInfo;
   error?: string;
+  durationMs: number;
+}
+
+export interface TestWebhookResult {
+  ok: boolean;
+  /** Plain-language outcome, e.g. "HMS is up and accepted the secret." */
+  message: string;
+  url: string;
+  status?: number;
   durationMs: number;
 }
 
@@ -122,3 +141,24 @@ export type {
   ImportUsersOptions,
   ImportUsersResult,
 } from "./user-csv";
+
+export interface AutoSyncSettings {
+  /** Sync stored punches to HMS without anyone pressing Sync. */
+  enabled: boolean;
+  /** Minutes between scheduled syncs. */
+  intervalMinutes: number;
+}
+
+export interface AutoSyncStatus extends AutoSyncSettings {
+  lastRunAt: string | null;
+  nextRunAt: string | null;
+}
+
+export type SystemLogLevel = "info" | "warn" | "error";
+
+export interface SystemLogEntry {
+  id: number;
+  at: string;
+  level: SystemLogLevel;
+  message: string;
+}

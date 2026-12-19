@@ -153,7 +153,7 @@ export interface ReadBufferResult {
 export interface Transport {
   readonly ip: string;
   readonly userPacketSize: number;
-  connect(): Promise<void>;
+  connect(onError?: (error: Error) => void, onClose?: () => void): Promise<void>;
   disconnect(): Promise<void>;
   freeData(): Promise<Buffer>;
   disableDevice(): Promise<Buffer>;
@@ -173,6 +173,6 @@ export interface Transport {
   openDoor(delaySec: number): Promise<Buffer>;
   getTime(): Promise<Date>;
   setTime(date: Date): Promise<Buffer>;
-  getRealTimeLogs(callback: (log: RealTimeLog) => void): void;
+  getRealTimeLogs(callback: (log: RealTimeLog) => void): void | Promise<void>;
   executeCmd(command: number, data?: Buffer | string): Promise<Buffer>;
 }

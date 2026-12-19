@@ -4,6 +4,7 @@ import {
   deleteUserPunch as apiDeleteUserPunch,
   getUserPunchHistory as apiGetUserPunchHistory,
   importUsers as apiImportUsers,
+  loadUsersFromHms as apiLoadUsersFromHms,
   listUsers as apiListUsers,
   updateUser as apiUpdateUser,
 } from "@/api";
@@ -68,6 +69,10 @@ export function toUpdatePayload(values: UserFormValues): UserWriteInput {
     cardno: cardno ? Number(cardno) : undefined,
     role: Number(values.role),
   };
+}
+
+export async function loadDeviceUsersFromHms(): Promise<ImportUsersResult> {
+  return apiLoadUsersFromHms();
 }
 
 export async function listDeviceUsers(): Promise<DeviceUser[]> {

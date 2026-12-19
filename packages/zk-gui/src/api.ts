@@ -1,5 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  AutoSyncSettings,
+  AutoSyncStatus,
+  SystemLogEntry,
+  TestWebhookResult,
   ClientConfig,
   ConnectionStatus,
   DeviceUser,
@@ -90,6 +94,35 @@ export async function clearAttendanceLog(): Promise<ConnectionStatus> {
   return request<ConnectionStatus>("/api/webhook/clear-log", { method: "POST" });
 }
 
+export async function testWebhook(
+  webhookUrl: string,
+  webhookSecret?: string,
+): Promise<TestWebhookResult> {
+  return request<TestWebhookResult>("/api/test-webhook", {
+    method: "POST",
+    body: JSON.stringify({ webhookUrl, webhookSecret }),
+  });
+}
+
+export async function getAutoSync(): Promise<AutoSyncStatus> {
+  return request<AutoSyncStatus>("/api/auto-sync");
+}
+
+export async function saveAutoSync(settings: AutoSyncSettings): Promise<AutoSyncStatus> {
+  return request<AutoSyncStatus>("/api/auto-sync", {
+    method: "POST",
+    body: JSON.stringify(settings),
+  });
+}
+
+export async function getSystemLog(): Promise<SystemLogEntry[]> {
+  return request<SystemLogEntry[]>("/api/system-log");
+}
+
+export async function clearSystemLog(): Promise<SystemLogEntry[]> {
+  return request<SystemLogEntry[]>("/api/system-log", { method: "DELETE" });
+}
+
 export async function listUsers(): Promise<DeviceUser[]> {
   return request<DeviceUser[]>("/api/users");
 }
@@ -116,6 +149,10 @@ export async function deleteUser(userId: string): Promise<void> {
     method: "DELETE",
     body: JSON.stringify({ userId }),
   });
+}
+
+export async function loadUsersFromHms(): Promise<ImportUsersResult> {
+  return request<ImportUsersResult>("/api/users/load-from-hms", { method: "POST" });
 }
 
 export async function importUsers(

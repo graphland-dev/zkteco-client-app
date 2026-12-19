@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Fake K40</title>
+<style>
+  :root {
+    --bg: #f3f1ec; --panel: #ffffff; --ink: #1d1f24; --muted: #6b7078; --line: #e2dfd8;
+    --ok: #15803d; --warn: #b45309; --bad: #b91c1c; --accent: #0f766e;
+    --device: #23262d; --device-edge: #101216; --lcd: #0b1f2a; --lcd-ink: #c9f1ff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 24px 20px 40px;
+    display: grid; grid-template-columns: 340px 1fr; gap: 24px; align-items: start; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  h1 { font-size: 18px; margin: 0 0 2px; }
+  h2 { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+    margin: 0 0 10px; font-weight: 600; }
+  .sub { color: var(--muted); margin: 0 0 16px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .stack { display: grid; gap: 16px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 640px) { .two { grid-template-columns: 1fr; } }
+
+  /* device */
+  .device { background: var(--device); border-radius: 22px; padding: 18px; color: #e8eaee;
+    box-shadow: 0 2px 0 var(--device-edge), 0 18px 30px -18px rgba(0,0,0,.5); }
+  .brand { display: flex; justify-content: space-between; font-size: 11px; letter-spacing: .14em;
+    color: #9aa0aa; margin-bottom: 10px; }
+  .lcd { background: var(--lcd); color: var(--lcd-ink); border-radius: 10px; padding: 14px;
+    min-height: 118px; display: grid; align-content: space-between; }
+  .lcd .clock { font: 600 30px/1 ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums; }
+  .lcd .date { font-size: 12px; opacity: .7; margin-top: 4px; }
+  .lcd .msg { font-size: 14px; min-height: 20px; }
+  .lcd .msg.ok { color: #86efac; }
+  .who { margin: 14px 0 6px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #9aa0aa; }
+  .people { display: grid; gap: 6px; max-height: 300px; overflow: auto; }
+  .people button { all: unset; cursor: pointer; padding: 8px 10px; border-radius: 8px;
+    background: #2f333c; display: flex; justify-content: space-between; gap: 8px; }
+  .people button:hover { background: #393e49; }
+  .people button[aria-pressed="true"] { background: #0f766e; color: #fff; }
+  .people small { opacity: .65; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .people .nofp { color: #fca5a5; opacity: 1; }
+  .people button[aria-pressed="true"] .nofp { color: #fecaca; }
+  .enrol { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+  .enrol button { all: unset; cursor: pointer; text-align: center; padding: 7px; border-radius: 8px;
+    background: #2f333c; font-size: 12.5px; }
+  .enrol button:hover { background: #393e49; }
+  .enrol button:disabled { opacity: .45; cursor: not-allowed; }
+  .lcd .msg.bad { color: #fca5a5; }
+  .dir { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 12px; }
+  .dir button { all: unset; cursor: pointer; text-align: center; padding: 7px; border-radius: 8px;
+    background: #2f333c; font-size: 13px; }
+  .dir button[aria-pressed="true"] { background: #e8eaee; color: #16181d; font-weight: 600; }
+  .sensor { all: unset; cursor: pointer; display: grid; place-items: center; gap: 6px; width: 100%;
+    margin-top: 14px; padding: 16px 0; border-radius: 14px; background: #16181d; border: 1px solid #3a3f4a;
+    text-align: center; transition: transform .08s, box-shadow .2s; }
+  .sensor:hover { border-color: #5eead4; }
+  .sensor:active { transform: scale(.98); }
+  .sensor.flash { box-shadow: 0 0 0 3px #22c55e inset; }
+  .sensor svg { width: 54px; height: 54px; color: #5eead4; }
+  .sensor span { font-size: 12px; color: #9aa0aa; }
+  .device button:focus-visible, .btn:focus-visible { outline: 2px solid #5eead4; outline-offset: 2px; }
+
+  /* status */
+  .rows { display: grid; gap: 8px; }
+  .row { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+  .row > span:first-child { color: var(--muted); }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+  .pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  .num { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+  .btn { font: inherit; cursor: pointer; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line);
+    background: #faf9f6; color: var(--ink); }
+  .btn:hover { background: #f0eee8; }
+  .btn[aria-pressed="true"] { background: var(--bad); border-color: var(--bad); color: #fff; }
+  .hint { color: var(--muted); font-size: 12.5px; margin: 10px 0 0; }
+  code { background: #f0eee8; padding: 1px 5px; border-radius: 4px; font-size: 12.5px; user-select: all; }
+  ul.list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 260px; overflow: auto; }
+  ul.list li { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line);
+    padding-bottom: 6px; }
+  ul.list li:last-child { border-bottom: 0; }
+  ul.list time, ul.list small { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .empty { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <section>
+    <div class="device">
+      <div class="brand"><span>K40 · SIMULATOR</span><span id="port"></span></div>
+      <div class="lcd">
+        <div><div class="clock" id="clock">--:--:--</div><div class="date" id="date"></div></div>
+        <div class="msg" id="msg">Place finger</div>
+      </div>
+      <div class="who">Whose finger?</div>
+      <div class="people" id="people"></div>
+      <div class="dir">
+        <button id="dirIn" aria-pressed="true">Check-in</button>
+        <button id="dirOut" aria-pressed="false">Check-out</button>
+      </div>
+      <button class="sensor" id="sensor" aria-label="Press fingerprint sensor">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+          <path d="M6.5 6.2A8 8 0 0 1 20 12v1.5"/><path d="M4 12a8 8 0 0 1 .8-3.5"/>
+          <path d="M8 19.5c.7-1.6 1-3.4 1-5.5v-2a3 3 0 0 1 6 0v2c0 1.3-.1 2.6-.4 3.8"/>
+          <path d="M12 12v2c0 2.6-.5 4.8-1.5 6.8"/><path d="M5.2 16.5c.5-1.3.8-2.8.8-4.5a6 6 0 0 1 9.6-4.8"/>
+          <path d="M17.8 10.5c.1.5.2 1 .2 1.5v2c0 1.7-.2 3.3-.6 4.8"/>
+        </svg>
+        <span>Press the sensor</span>
+      </button>
+      <div class="enrol">
+        <button id="bEnrol">Register a finger</button>
+        <button id="bUnenrol">Remove fingers</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="stack">
+    <div>
+      <h1>Fake K40</h1>
+      <p class="sub">Connect the client app to <code>127.0.0.1</code> port <code id="devPort">4370</code>,
+        and set its webhook URL to <code id="hookUrl"></code></p>
+    </div>
+
+    <div class="two">
+      <div class="card">
+        <h2>Link to the client app</h2>
+        <div class="rows">
+          <div class="row"><span>Client app</span><span id="sConn"></span></div>
+          <div class="row"><span>Live punches</span><span id="sListen"></span></div>
+          <div class="row"><span>Device</span><span id="sMode"></span></div>
+          <div class="row"><span>Punches stored on device</span><span class="num" id="sLog">0</span></div>
+          <div class="row"><span>Live punches acknowledged</span><span class="num" id="sAck">0</span></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>HMS (stand-in)</h2>
+        <div class="rows">
+          <div class="row"><span>Status</span><span id="hStatus"></span></div>
+          <div class="row"><span>Punches saved</span><span class="num" id="hTotal">0</span></div>
+          <div class="row"><span>Requests received</span><span class="num" id="hReq">0</span></div>
+          <div class="row"><span>Duplicates skipped</span><span class="num" id="hDup">0</span></div>
+          <div class="row"><span>Requests refused</span><span class="num" id="hRej">0</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Break things</h2>
+      <div class="btns">
+        <button class="btn" id="bOffline" aria-pressed="false">Pull network cable</button>
+        <button class="btn" id="bFrozen" aria-pressed="false">Freeze device</button>
+        <button class="btn" id="bDrop">Cut connection once</button>
+        <button class="btn" id="bHms" aria-pressed="false">Take HMS down</button>
+        <button class="btn" id="bSeed">Add 1,000 old punches</button>
+        <button class="btn" id="bReset">Clear punches</button>
+        <button class="btn" id="bFactory">Factory reset</button>
+      </div>
+      <p class="hint">Punches made while the cable is pulled stay on the device. After you plug it back in,
+        the client app should reconnect by itself and deliver them to HMS.</p>
+    </div>
+
+    <div class="two">
+      <div class="card">
+        <h2>Arrived at HMS</h2>
+        <ul class="list" id="hList"></ul>
+      </div>
+      <div class="card">
+        <h2>What happened</h2>
+        <ul class="list" id="aList"></ul>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  let selected = null, direction = 0, state = null, msgTimer = null, lastPeopleHtml = "";
+
+  const time = (iso) => new Date(iso).toLocaleTimeString([], { hour12: false });
+  const pill = (cls, text) => `<span class="pill ${cls}">${text}</span>`;
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  async function call(path, body) {
+    const res = await fetch(path, body === undefined ? undefined : {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    render(await res.json());
+  }
+
+  function render(s) {
+    state = s;
+    if (selected === null && s.users.length) selected = s.users[0].userId;
+    $("port").textContent = "PORT " + s.devicePort;
+    $("devPort").textContent = s.devicePort;
+    $("hookUrl").textContent = `http://localhost:${s.httpPort}/hr/attendance-ingest`;
+
+    const peopleHtml = s.users.map((u) =>
+      `<button data-id="${esc(u.userId)}" aria-pressed="${u.userId === selected}">
+         <span>${esc(u.name)}</span>
+         <small class="${u.fingers.length ? "" : "nofp"}">ID ${esc(u.userId)} · ${
+           u.fingers.length ? u.fingers.length + (u.fingers.length === 1 ? " finger" : " fingers") : "no finger"}</small></button>`).join("");
+    // Only touch the list when it changed, so a click is never lost to a redraw.
+    if (peopleHtml !== lastPeopleHtml) { $("people").innerHTML = peopleHtml; lastPeopleHtml = peopleHtml; }
+    const current = s.users.find((u) => u.userId === selected);
+    $("bUnenrol").disabled = !current || current.fingers.length === 0;
+    $("bEnrol").disabled = !current || current.fingers.length >= 10;
+
+    $("sConn").innerHTML = s.clientConnected ? pill("ok", "Connected") : pill("bad", "Not connected");
+    $("sListen").innerHTML = s.clientListening ? pill("ok", "Listening") : pill("warn", "Not listening");
+    $("sMode").innerHTML = s.mode === "online" ? pill("ok", "Normal")
+      : s.mode === "frozen" ? pill("warn", "Frozen") : pill("bad", "Cable pulled");
+    $("sLog").textContent = s.logCount;
+    $("sAck").textContent = s.eventAcks;
+    $("bOffline").setAttribute("aria-pressed", s.mode === "offline");
+    $("bOffline").textContent = s.mode === "offline" ? "Plug cable back in" : "Pull network cable";
+    $("bFrozen").setAttribute("aria-pressed", s.mode === "frozen");
+    $("bFrozen").textContent = s.mode === "frozen" ? "Unfreeze device" : "Freeze device";
+
+    $("hStatus").innerHTML = s.hms.down ? pill("bad", "Down (503)") : pill("ok", "Up");
+    $("hTotal").textContent = s.hms.total;
+    $("hReq").textContent = s.hms.requests;
+    $("hDup").textContent = s.hms.duplicates;
+    $("hRej").textContent = s.hms.rejected;
+    $("bHms").setAttribute("aria-pressed", s.hms.down);
+    $("bHms").textContent = s.hms.down ? "Bring HMS back" : "Take HMS down";
+
+    $("hList").innerHTML = s.hms.received.length ? s.hms.received.map((r) =>
+      `<li><span>${esc(r.name)} <small>${r.source === "pass" ? "live" : "sync"}</small></span>
+           <time>${time(r.recordTime)}</time></li>`).join("")
+      : `<li class="empty">Nothing yet. Press the sensor.</li>`;
+    $("aList").innerHTML = s.activity.length ? s.activity.map((a) =>
+      `<li><span>${esc(a.text)}</span><time>${time(a.at)}</time></li>`).join("")
+      : `<li class="empty">Waiting for the client app to connect.</li>`;
+  }
+
+  $("people").addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    selected = btn.dataset.id;
+    if (state) render(state);
+  });
+  function setDir(d) {
+    direction = d;
+    $("dirIn").setAttribute("aria-pressed", d === 0);
+    $("dirOut").setAttribute("aria-pressed", d === 1);
+  }
+  $("dirIn").onclick = () => setDir(0);
+  $("dirOut").onclick = () => setDir(1);
+
+  $("sensor").onclick = async () => {
+    if (!selected) return;
+    await call("/api/punch", { userId: selected, direction });
+    const user = state.users.find((u) => u.userId === selected);
+    const msg = $("msg");
+    if (state.rejected) {
+      msg.textContent = `Not recognised. Register a finger for ${user.name} first.`;
+      msg.className = "msg bad";
+    } else {
+      msg.textContent = `Thank you, ${user.name} · ${direction ? "Check-out" : "Check-in"}`;
+      msg.className = "msg ok";
+      $("sensor").classList.add("flash");
+    }
+    clearTimeout(msgTimer);
+    msgTimer = setTimeout(() => {
+      msg.textContent = "Place finger"; msg.className = "msg";
+      $("sensor").classList.remove("flash");
+    }, 1800);
+  };
+
+  const lcd = (text, cls) => {
+    const msg = $("msg");
+    msg.textContent = text; msg.className = "msg " + cls;
+    clearTimeout(msgTimer);
+    msgTimer = setTimeout(() => { msg.textContent = "Place finger"; msg.className = "msg"; }, 1800);
+  };
+  $("bEnrol").onclick = async () => {
+    if (!selected) return;
+    await call("/api/enroll", { userId: selected });
+    const user = state.users.find((u) => u.userId === selected);
+    lcd(`Finger registered for ${user.name}`, "ok");
+  };
+  $("bUnenrol").onclick = async () => {
+    if (!selected) return;
+    await call("/api/unenroll", { userId: selected });
+    const user = state.users.find((u) => u.userId === selected);
+    lcd(`Fingers removed for ${user.name}`, "bad");
+  };
+
+  $("bOffline").onclick = () => call("/api/mode", { mode: state.mode === "offline" ? "online" : "offline" });
+  $("bFrozen").onclick = () => call("/api/mode", { mode: state.mode === "frozen" ? "online" : "frozen" });
+  $("bDrop").onclick = () => call("/api/drop", {});
+  $("bHms").onclick = () => call("/api/hms", { down: !state.hms.down });
+  $("bSeed").onclick = () => call("/api/seed", { count: 1000 });
+  $("bReset").onclick = () => call("/api/reset", {});
+  $("bFactory").onclick = () => {
+    if (confirm("Remove all users, fingerprints and punches from the fake device and go back to the five sample employees?")) {
+      selected = null;
+      call("/api/factory-reset", {});
+    }
+  };
+
+  function tick() {
+    const now = new Date();
+    $("clock").textContent = now.toLocaleTimeString([], { hour12: false });
+    $("date").textContent = now.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+  }
+  tick(); setInterval(tick, 1000);
+  const poll = () => call("/api/state").catch(() => {});
+  poll(); setInterval(poll, 1000);
+</script>
+</body>
+</html>

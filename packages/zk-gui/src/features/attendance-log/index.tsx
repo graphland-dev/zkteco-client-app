@@ -3,7 +3,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { useConfirmation } from "@/hooks/use-confirm";
-import { getMutationErrorMessage } from "@/features/users/~util";
+import { getMutationErrorMessage, listDeviceUsers } from "@/features/users/~util";
 import { DEMO_MODE_ENABLED } from "@/demo/config";
 import {
   loadAttendanceLog,
@@ -12,12 +12,33 @@ import {
   type StoredAttendancePass,
 } from "@/demo/seed";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Eraser } from "lucide-react";
+import { CheckCircle2, Clock, Eraser, LogIn, LogOut } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { WebhookPassRecord, WebhookStatus } from "@/types";
 
 interface AttendanceLogPageProps {
   connected: boolean;
+}
+
+/** The state the person selected on the device when punching. */
+const PUNCH_STATES: Record<number, { label: string; kind: "in" | "out" }> = {
+  0: { label: "Check-in", kind: "in" },
+  1: { label: "Check-out", kind: "out" },
+  2: { label: "Break-out", kind: "out" },
+  3: { label: "Break-in", kind: "in" },
+  4: { label: "Overtime-in", kind: "in" },
+  5: { label: "Overtime-out", kind: "out" },
+};
+
+function PunchStateTag({ punch }: { punch?: number }) {
+  const state = punch === undefined ? undefined : PUNCH_STATES[punch];
+  if (!state) return <span className="pass-punch none" title="The device sent no state for this punch">—</span>;
+  const Icon = state.kind === "in" ? LogIn : LogOut;
+  return (
+    <span className={`pass-punch ${state.kind}`} title={`Selected on the device: ${state.label}`}>
+      <Icon className="h-3.5 w-3.5" aria-hidden /> {state.label}
+    </span>
+  );
 }
 
 function toStoredPass(
@@ -31,6 +52,7 @@ function toStoredPass(
     attTime: pass.attTime,
     deviceIp,
     delivered: pass.delivered,
+    punch: pass.punch,
     source: "live",
   };
 }
@@ -40,21 +62,21 @@ function WebhookStats({ webhook }: { webhook: WebhookStatus }) {
     <dl className="grid gap-3 sm:grid-cols-3">
       <div className="rounded-lg border bg-card p-3">
         <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          Passes sent
+          Punches sent to HMS
         </dt>
         <dd className="mt-1 text-2xl font-semibold tabular-nums">{webhook.passesForwarded}</dd>
       </div>
       <div className="rounded-lg border bg-card p-3">
         <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          Webhook
+          Live punches
         </dt>
         <dd className="mt-1 text-sm font-medium">
-          {webhook.listening ? "Listening" : "Configured"}
+          {webhook.listening ? "On — waiting for punches" : "Off — not receiving"}
         </dd>
       </div>
       <div className="rounded-lg border bg-card p-3">
         <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          Last delivery
+          Last sent
         </dt>
         <dd className="mt-1 text-sm font-medium">
           {webhook.lastDeliveredAt
@@ -66,34 +88,60 @@ function WebhookStats({ webhook }: { webhook: WebhookStatus }) {
   );
 }
 
-function PassList({ passes }: { passes: StoredAttendancePass[] }) {
+function formatPunchTime(iso: string): string {
+  const date = new Date(iso);
+  const time = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  if (date.toDateString() === today.toDateString()) return `Today, ${time}`;
+  if (date.toDateString() === yesterday.toDateString()) return `Yesterday, ${time}`;
+  return `${date.toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })}, ${time}`;
+}
+
+function PassList({
+  passes,
+  userNames,
+}: {
+  passes: StoredAttendancePass[];
+  userNames: Map<string, string>;
+}) {
   if (passes.length === 0) {
     return <p className="text-sm text-muted-foreground">No attendance records yet.</p>;
   }
 
   return (
     <ul className="pass-list">
-      {passes.map((pass) => (
-        <li
-          key={pass.id}
-          className={pass.delivered === false ? "fail" : "ok"}
-        >
-          <span className="pass-user">
-            {pass.userName ? `${pass.userName} (${pass.userId})` : String(pass.userId)}
-          </span>
-          <span className="pass-time">{new Date(pass.attTime).toLocaleString()}</span>
-          <span className="pass-state font-mono text-xs" title="Device IP">
-            {pass.deviceIp}
-          </span>
-          <span className="pass-state">
-            {pass.source === "demo" || pass.source === "seed"
-              ? "Demo"
-              : pass.delivered === false
-                ? "Failed"
-                : "Sent"}
-          </span>
-        </li>
-      ))}
+      {passes.map((pass) => {
+        const name = pass.userName || userNames.get(String(pass.userId));
+        const isDemo = pass.source === "demo" || pass.source === "seed";
+        const waiting = pass.delivered === false;
+        return (
+          <li key={pass.id} className={waiting ? "fail" : "ok"}>
+            <div className="min-w-0">
+              <div className="pass-user truncate">{name || "Unknown employee"}</div>
+              <div className="pass-meta">
+                Employee ID {pass.userId} · Device {pass.deviceIp}
+              </div>
+            </div>
+            <PunchStateTag punch={pass.punch} />
+            <span className="pass-time">{formatPunchTime(pass.attTime)}</span>
+            <span className="pass-state">
+              {isDemo ? (
+                "Demo"
+              ) : waiting ? (
+                <>
+                  <Clock className="h-3.5 w-3.5" aria-hidden /> Waiting to send
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> Sent to HMS
+                </>
+              )}
+            </span>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -137,11 +185,22 @@ export function AttendanceLogPage({ connected }: AttendanceLogPageProps) {
     refetchInterval: connected ? 2000 : false,
   });
 
+  const usersQuery = useQuery({
+    queryKey: ["device-users"],
+    queryFn: listDeviceUsers,
+    enabled: connected,
+    staleTime: 60_000,
+  });
+  const userNames = useMemo(
+    () => new Map((usersQuery.data ?? []).map((user) => [user.userId, user.name])),
+    [usersQuery.data],
+  );
+
   const webhook = statusQuery.data?.webhook;
   const deviceIp = statusQuery.data?.config?.ip ?? "";
   const recentPassesKey =
     webhook?.recentPasses
-      .map((pass) => `${pass.deviceIp ?? ""}|${pass.userId}|${pass.attTime}|${pass.delivered}`)
+      .map((pass) => `${pass.deviceIp ?? ""}|${pass.userId}|${pass.attTime}|${pass.delivered}|${pass.punch ?? ""}`)
       .join(";") ?? "";
 
   useEffect(() => {
@@ -151,7 +210,12 @@ export function AttendanceLogPage({ connected }: AttendanceLogPageProps) {
     );
     setStoredPasses((current) => {
       const merged = mergeAttendancePasses(current, incoming);
-      if (merged.length === current.length && merged.every((pass, i) => pass.id === current[i]?.id)) {
+      if (merged.length === current.length && merged.every(
+          (pass, i) =>
+            pass.id === current[i]?.id &&
+            pass.delivered === current[i]?.delivered &&
+            pass.punch === current[i]?.punch,
+        )) {
         return current;
       }
       saveAttendanceLog(merged);
@@ -265,7 +329,7 @@ export function AttendanceLogPage({ connected }: AttendanceLogPageProps) {
       ) : null}
 
       <MachineSummary passes={storedPasses} />
-      <PassList passes={storedPasses} />
+      <PassList passes={storedPasses} userNames={userNames} />
     </div>
   );
 }
