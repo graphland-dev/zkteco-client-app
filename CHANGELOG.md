@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.4.0 — 2026-12-21
+
+A much steadier device connection, automatic syncing, and tools to load employees and check HMS from the app.
+
+### Features
+
+- The connection to the device is watched all the time: a dropped link is noticed within seconds and the app reconnects on its own, then syncs once to pick up punches made while it was down
+- Auto sync in Settings: turn it on or off and choose how often stored punches are sent to HMS (1 to 1440 minutes)
+- Punches HMS could not accept are kept and sent again automatically, starting 5 seconds later
+- **Test webhook** on the Device tab tells you whether HMS is up, whether it accepts the secret, and what is wrong if not
+- **Load from HMS** on the Users tab adds HMS employees to the device and corrects names; it never deletes anyone, and fingerprints are kept
+- The app tells HMS which employees have a fingerprint or card on the device, so HMS can show it
+- Optional employee list URL; by default it is taken from the webhook URL
+- Attendance log rows show the employee's name, whether the punch reached HMS, and the state chosen on the device (Check-in, Check-out, Break, Overtime)
+- System log in Settings records connects, disconnects, sync results and every failure, stored on this computer
+- Device settings are locked; unlock them from Settings with a short PIN for 2 minutes
+- Buttons show icons and a spinner while they work
+
+### Fixes
+
+- The app no longer reports "connected" after the device has silently dropped the link
+- Large attendance downloads are no longer cut short by live punches arriving at the same time
+- A punch that was waiting to be sent now turns to "Sent to HMS" as soon as it is delivered
+- The Users table no longer overlaps its action buttons
+
 ## v0.3.0 — 2026-07-16
 
 Auto-connect and attendance sync on startup, richer user management, and a demo mode for trying the app without a device.

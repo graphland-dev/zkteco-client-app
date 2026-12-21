@@ -18,3 +18,5 @@ packages/zk-gui/src-tauri/binaries/*
 node_modules
 # Fake K40 simulator saved state
 tools/k40-sim/.k40-sim-state.json
+# Bun compile leftovers
+*.bun-build
