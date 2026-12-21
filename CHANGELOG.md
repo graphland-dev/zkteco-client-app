@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.4.1 — 2026-12-21
+
+New app icon: a fingerprint with a check mark, used for the app, the installers, the dock or taskbar, and the system tray.
+
 ## v0.4.0 — 2026-12-21
 
 A much steadier device connection, automatic syncing, and tools to load employees and check HMS from the app.
