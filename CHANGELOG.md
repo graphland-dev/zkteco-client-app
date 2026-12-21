@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.4.2 — 2026-12-21
+
+Windows installers are back: v0.4.0 and v0.4.1 were released for macOS only.
+
+### Fixes
+
+- On Windows, the app no longer briefly reports the device as connected right after the connection drops (this also stopped the Windows installers from building)
+
 ## v0.4.1 — 2026-12-21
 
 New app icon: a fingerprint with a check mark, used for the app, the installers, the dock or taskbar, and the system tray.
