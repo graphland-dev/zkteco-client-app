@@ -108,6 +108,9 @@ export class TcpTransport implements Transport {
 
       socket.on("error", (err) => {
         clearTimeout(connectTimer);
+        // A socket that errored is finished. On Windows a reset arrives as
+        // "error" well before "close", so mark it closed here, not only there.
+        if (this.socket === socket) this.socket = null;
         onError?.(err);
         if (!settled) {
           settled = true;
