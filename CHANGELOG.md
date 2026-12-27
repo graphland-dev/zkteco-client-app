@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The app tells HMS when it connects to, loses, or disconnects from the device, so the HMS Punch Log can show it
+
 ## v0.4.2 — 2026-12-21
 
 Windows installers are back: v0.4.0 and v0.4.1 were released for macOS only.

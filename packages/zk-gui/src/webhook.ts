@@ -218,6 +218,40 @@ export async function testWebhook(webhookUrl: string, secret?: string): Promise<
   return { ok: response.ok, url: webhookUrl, status, durationMs, message };
 }
 
+export interface ClientEvent {
+  event: "connected" | "disconnected";
+  deviceIp: string;
+  message?: string;
+}
+
+/**
+ * Tells HMS the device link came up or went down, for its Punch Log.
+ * Informational only: never throws, and an HMS without this address is fine.
+ */
+export async function postClientEvent(
+  webhookUrl: string,
+  event: ClientEvent,
+  secret?: string,
+): Promise<void> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    "User-Agent": "Graphland-ZKT-Client/1.0",
+  };
+  const token = normalizeWebhookSecret(secret);
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  try {
+    await fetch(new URL("attendance-client-events", webhookUrl), {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ ...event, message: event.message?.slice(0, 500) }),
+      signal: AbortSignal.timeout(WEBHOOK_TEST_TIMEOUT_MS),
+    });
+  } catch {
+    // Punch delivery reports an unreachable HMS on its own.
+  }
+}
+
 export interface DeviceCredentialItem {
   userId: string;
   hasFingerprint: boolean;
