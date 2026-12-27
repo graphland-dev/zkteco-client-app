@@ -22,7 +22,7 @@ import {
   type ImportUsersResult,
 } from "./user-csv.ts";
 import { logEvent } from "./system-log.ts";
-import { deviceUsersUrlFor, fetchHmsDeviceUsers, postDeviceCredentials } from "./webhook.ts";
+import { deviceUsersUrlFor, fetchHmsDeviceUsers, postClientEvent, postDeviceCredentials } from "./webhook.ts";
 import { isValidWebhookUrl, normalizeWebhookSecret, normalizeWebhookUrl, sendWebhookBatch, sendWebhookInBatches, toAttendanceWebhookItem, toPassWebhookItem } from "./webhook.ts";
 
 const MAX_RECENT_PASSES = 50;
@@ -176,6 +176,16 @@ export class ClientManager {
     this.webhookUrl = url || null;
     const secret = normalizeWebhookSecret(config.webhookSecret);
     this.webhookSecret = secret || null;
+  }
+
+  /** Reports the device link to the HMS Punch Log without holding anything up. */
+  private notifyHms(event: "connected" | "disconnected", deviceIp: string, message?: string): void {
+    if (!this.webhookUrl) return;
+    void postClientEvent(
+      this.webhookUrl,
+      { event, deviceIp: deviceIp.trim(), message },
+      this.webhookSecret ?? undefined,
+    );
   }
 
   private async startWebhookListener(): Promise<void> {
@@ -394,6 +404,7 @@ export class ClientManager {
       "error",
       `Disconnected from the device: ${reason}.${this.desiredConfig ? " Reconnecting automatically." : ""}`,
     );
+    if (this.activeConfig) this.notifyHms("disconnected", this.activeConfig.ip, reason);
     void client.disconnect().catch(() => undefined);
     if (this.desiredConfig) this.scheduleReconnect();
   }
@@ -443,6 +454,7 @@ export class ClientManager {
     );
     this.reconnectAttempt = 0;
     this.lastError = null;
+    this.notifyHms("connected", config.ip, "Reconnected to the device.");
 
     // Pick up punches made while the link was down.
     await this.autoSync("reconnect");
@@ -521,6 +533,7 @@ export class ClientManager {
     if (this.client?.isConnected) {
       await this.startWebhookListener();
       if (this.webhookUrl && this.webhookUrl !== previousUrl) {
+        this.notifyHms("connected", config.ip);
         void this.autoSync("webhook-set");
       }
     }
@@ -550,6 +563,7 @@ export class ClientManager {
         `Connected to the device at ${config.ip}:${config.port}` +
           (this.webhookUrl ? "." : ". No webhook URL is set, so punches are not forwarded."),
       );
+      this.notifyHms("connected", config.ip);
       void this.autoSync("connect");
       return this.getStatus();
     } catch (err) {
@@ -578,6 +592,10 @@ export class ClientManager {
     const wasActive = Boolean(client?.isConnected) || this.reconnectAttempt > 0;
     this.client = null;
     if (wasActive) logEvent("info", "Disconnected from the device on request.");
+    // While reconnecting, the lost link was already reported.
+    if (client?.isConnected && this.activeConfig) {
+      this.notifyHms("disconnected", this.activeConfig.ip, "Disconnected from the device on request.");
+    }
     if (client?.isConnected) {
       try {
         await client.disconnect();
