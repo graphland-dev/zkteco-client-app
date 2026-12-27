@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## v0.4.3 — 2026-12-27
+
+HMS can now show when the attendance device connects and disconnects.
+
+### Features
 
 - The app tells HMS when it connects to, loses, or disconnects from the device, so the HMS Punch Log can show it
 
